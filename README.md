@@ -151,15 +151,6 @@ cd backend
 
 Testes unitários do `OrderService` com Mockito — publicação na fila, geração de UUID, consulta e atualização de status.
 
-### Executar
-
-```bash
-cd backend
-./gradlew bootRun
-```
-
-Servidor disponível em `http://localhost:8080`.
-
 ---
 
 ## Frontend
@@ -215,7 +206,22 @@ api.base.url=http://localhost:8080
 polling.interval.ms=4000
 ```
 
-### Executar
+---
+
+## Como executar
+
+> **Pré-requisito:** Java 21+ e conexão com a internet (RabbitMQ CloudAMQP).
+
+**1. Backend**
+
+```bash
+cd backend
+./gradlew bootRun
+```
+
+Servidor disponível em `http://localhost:8080`.
+
+**2. Frontend**
 
 ```bash
 cd frontend
