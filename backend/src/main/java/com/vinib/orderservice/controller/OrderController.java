@@ -25,7 +25,7 @@ public class OrderController {
     }
 
     @GetMapping("/status/{id}")
-    public ResponseEntity<OrderStatusDTO> getOrderStatus(@PathVariable UUID id) {
+    public ResponseEntity<OrderStatusDTO> getOrderStatus(@PathVariable("id") UUID id) {
         OrderStatusDTO status = orderService.getOrderStatus(id);
         return ResponseEntity.ok(status);
     }
