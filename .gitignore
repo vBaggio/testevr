@@ -1,0 +1,22 @@
+# IDEA / Eclipse / VSCode
+.idea/
+*.iws
+*.iml
+*.ipr
+.vscode/
+
+# Build Tools
+build/
+target/
+out/
+.gradle/
+
+# Prompts & AI Tools
+docs/
+.agent/
+.env
+
+# Logs and OS files
+*.log
+.DS_Store
+Thumbs.db
