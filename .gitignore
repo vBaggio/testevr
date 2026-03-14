@@ -9,6 +9,7 @@
 build/
 target/
 out/
+bin/
 .gradle/
 
 # Prompts & AI Tools
