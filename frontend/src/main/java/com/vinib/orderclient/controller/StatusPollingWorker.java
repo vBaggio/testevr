@@ -6,6 +6,8 @@ import com.vinib.orderclient.service.OrderService.ServiceException;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 import java.util.logging.Logger;
 
@@ -21,12 +23,16 @@ public class StatusPollingWorker {
 
     private static final String STATUS_ENVIADO = "ENVIADO, AGUARDANDO PROCESSO";
     private static final String STATUS_RECEBIDO = "RECEBIDO";
+    private static final String STATUS_ERRO = "ERRO DE COMUNICAÇÃO";
     private static final int COL_ID = 0;
     private static final int COL_STATUS = 3;
+    private static final int MAX_FALHAS = 3;
 
     private final DefaultTableModel tableModel;
     private final OrderService orderService;
     private final Timer timer;
+    // Acessado exclusivamente na EDT — HashMap é suficiente (sem necessidade de ConcurrentHashMap)
+    private final Map<UUID, Integer> falhasConsecutivas = new HashMap<>();
 
     public StatusPollingWorker(DefaultTableModel tableModel, OrderService orderService, int intervalMs) {
         this.tableModel = tableModel;
@@ -92,15 +98,24 @@ public class StatusPollingWorker {
 
                     if (row < tableModel.getRowCount()) {
                         tableModel.setValueAt(novoStatus, row, COL_STATUS);
+                        falhasConsecutivas.remove(orderId); // resposta válida zera o contador
                         log.info("Status atualizado — pedido " + orderId + ": " + novoStatus);
                         // "RECEBIDO" = backend confirmou recebimento, consumer ainda não processou
                         // polling continua até chegar "SUCESSO" ou "FALHA"
                     }
                 } catch (Exception ex) {
-                    // Backend offline durante polling — loga e continua sem travar a UI
                     Throwable cause = ex.getCause();
                     String msg = cause instanceof ServiceException ? cause.getMessage() : ex.getMessage();
-                    log.warning("Falha no polling do pedido " + orderId + ": " + msg);
+
+                    int falhas = falhasConsecutivas.merge(orderId, 1, Integer::sum);
+                    log.warning("Falha no polling do pedido " + orderId + " (" + falhas + "/" + MAX_FALHAS + "): " + msg);
+
+                    // Após MAX_FALHAS consecutivas, marca como erro e para de pular esse pedido
+                    if (falhas >= MAX_FALHAS && row < tableModel.getRowCount()) {
+                        tableModel.setValueAt(STATUS_ERRO, row, COL_STATUS);
+                        falhasConsecutivas.remove(orderId);
+                        log.severe("Polling abandonado para pedido " + orderId + " após " + MAX_FALHAS + " falhas consecutivas.");
+                    }
                 }
             }
         }.execute();
