@@ -32,8 +32,8 @@ public class OrderConsumerService {
         log.info("Iniciando processamento do pedido: id={}, produto={}", orderId, payload.product());
 
         try {
-            // Simula tempo de processamento entre 1 e 3 segundos
-            int tempoProcessamento = 1000 + (int) (Math.random() * 2000);
+            // Simula tempo de processamento entre 1 e 10 segundos
+            int tempoProcessamento = 1000 + (int) (Math.random() * 9000);
             Thread.sleep(tempoProcessamento);
 
             if (Math.random() < 0.2) {
