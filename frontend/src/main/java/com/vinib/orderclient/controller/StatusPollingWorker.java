@@ -89,11 +89,6 @@ public class StatusPollingWorker {
             protected void done() {
                 try {
                     OrderStatus orderStatus = get();
-                    if (orderStatus == null) {
-                        // HTTP 404 — backend ainda não registrou o pedido, aguarda próximo ciclo
-                        return;
-                    }
-
                     String novoStatus = orderStatus.status();
 
                     if (row < tableModel.getRowCount()) {
@@ -105,16 +100,30 @@ public class StatusPollingWorker {
                     }
                 } catch (Exception ex) {
                     Throwable cause = ex.getCause();
-                    String msg = cause instanceof ServiceException ? cause.getMessage() : ex.getMessage();
+                    ServiceException se = cause instanceof ServiceException
+                            ? (ServiceException) cause
+                            : null;
+                    String msg = se != null ? se.getMessage() : ex.getMessage();
 
-                    int falhas = falhasConsecutivas.merge(orderId, 1, Integer::sum);
-                    log.warning("Falha no polling do pedido " + orderId + " (" + falhas + "/" + MAX_FALHAS + "): " + msg);
+                    boolean permanente = se != null && !se.isRetryable();
 
-                    // Após MAX_FALHAS consecutivas, marca como erro e para de pular esse pedido
-                    if (falhas >= MAX_FALHAS && row < tableModel.getRowCount()) {
-                        tableModel.setValueAt(STATUS_ERRO, row, COL_STATUS);
-                        falhasConsecutivas.remove(orderId);
-                        log.severe("Polling abandonado para pedido " + orderId + " após " + MAX_FALHAS + " falhas consecutivas.");
+                    if (permanente) {
+                        // Falha não-retriável (404, JSON inválido) — marca erro imediatamente, sem retry
+                        if (row < tableModel.getRowCount()) {
+                            tableModel.setValueAt(STATUS_ERRO, row, COL_STATUS);
+                            falhasConsecutivas.remove(orderId);
+                        }
+                        log.severe("Erro permanente no pedido " + orderId + ": " + msg);
+                    } else {
+                        // Falha transitória (offline, timeout, 5xx) — tenta até MAX_FALHAS
+                        int falhas = falhasConsecutivas.merge(orderId, 1, Integer::sum);
+                        log.warning("Falha transitória no polling do pedido " + orderId + " (" + falhas + "/" + MAX_FALHAS + "): " + msg);
+
+                        if (falhas >= MAX_FALHAS && row < tableModel.getRowCount()) {
+                            tableModel.setValueAt(STATUS_ERRO, row, COL_STATUS);
+                            falhasConsecutivas.remove(orderId);
+                            log.severe("Polling abandonado para pedido " + orderId + " após " + MAX_FALHAS + " falhas consecutivas.");
+                        }
                     }
                 }
             }

@@ -56,31 +56,31 @@ public class OrderService {
             HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
 
             if (response.statusCode() == 400) {
-                throw new ServiceException("Dados inválidos: " + extractErrorMessage(response.body()));
+                throw new ServiceException("Dados inválidos: " + extractErrorMessage(response.body()), false);
             }
             if (response.statusCode() != 202) {
-                throw new ServiceException("Erro inesperado do servidor: HTTP " + response.statusCode());
+                throw new ServiceException("Erro inesperado do servidor: HTTP " + response.statusCode(), true);
             }
 
             try {
                 return objectMapper.readValue(response.body(), OrderResponse.class);
             } catch (JsonProcessingException e) {
-                throw new ServiceException("Resposta do servidor em formato inesperado.", e);
+                throw new ServiceException("Resposta do servidor em formato inesperado.", false, e);
             }
 
         } catch (java.net.http.HttpTimeoutException e) {
-            throw new ServiceException("O servidor não respondeu no tempo esperado (timeout).", e);
+            throw new ServiceException("O servidor não respondeu no tempo esperado (timeout).", true, e);
         } catch (IOException e) {
-            throw new ServiceException("Servidor offline ou inacessível. Verifique se o backend está rodando.", e);
+            throw new ServiceException("Servidor offline ou inacessível. Verifique se o backend está rodando.", true, e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new ServiceException("Requisição interrompida.", e);
+            throw new ServiceException("Requisição interrompida.", false, e);
         }
     }
 
     /**
      * Consulta status de um pedido via GET /api/pedidos/status/{id}.
-     * Retorna null se o pedido ainda não foi processado (HTTP 404).
+     * 404 = pedido não encontrado no backend (erro real, não estado transitório).
      */
     public OrderStatus getOrderStatus(UUID id) throws ServiceException {
         try {
@@ -93,26 +93,25 @@ public class OrderService {
             HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString());
 
             if (response.statusCode() == 404) {
-                // Pedido ainda sendo processado — status não disponível
-                return null;
+                throw new ServiceException("Pedido não encontrado no servidor: " + id, false);
             }
             if (response.statusCode() != 200) {
-                throw new ServiceException("Erro ao consultar status: HTTP " + response.statusCode());
+                throw new ServiceException("Erro ao consultar status: HTTP " + response.statusCode(), true);
             }
 
             try {
                 return objectMapper.readValue(response.body(), OrderStatus.class);
             } catch (JsonProcessingException e) {
-                throw new ServiceException("Resposta de status em formato inesperado.", e);
+                throw new ServiceException("Resposta de status em formato inesperado.", false, e);
             }
 
         } catch (java.net.http.HttpTimeoutException e) {
-            throw new ServiceException("Timeout ao consultar status do pedido.", e);
+            throw new ServiceException("Timeout ao consultar status do pedido.", true, e);
         } catch (IOException e) {
-            throw new ServiceException("Backend inacessível ao consultar status.", e);
+            throw new ServiceException("Backend inacessível ao consultar status.", true, e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new ServiceException("Consulta de status interrompida.", e);
+            throw new ServiceException("Consulta de status interrompida.", false, e);
         }
     }
 
@@ -126,9 +125,24 @@ public class OrderService {
         return "Verifique os dados informados.";
     }
 
-    /** Exceção de serviço — erros HTTP ou de conectividade, sempre com mensagem amigável. */
+    /**
+     * Exceção de serviço com flag de retentativa.
+     * retryable=true  → falha transitória (offline, timeout, 5xx) — polling pode tentar novamente.
+     * retryable=false → falha permanente (JSON inválido, 404) — retry não resolve, marca erro imediatamente.
+     */
     public static class ServiceException extends Exception {
-        public ServiceException(String message) { super(message); }
-        public ServiceException(String message, Throwable cause) { super(message, cause); }
+        private final boolean retryable;
+
+        public ServiceException(String message, boolean retryable) {
+            super(message);
+            this.retryable = retryable;
+        }
+
+        public ServiceException(String message, boolean retryable, Throwable cause) {
+            super(message, cause);
+            this.retryable = retryable;
+        }
+
+        public boolean isRetryable() { return retryable; }
     }
 }
